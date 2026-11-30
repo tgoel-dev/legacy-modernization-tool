@@ -1,0 +1,4 @@
+emp_id,name,dept,rate,hours,type
+E001,Alice Moreno,eng,42.50,38,H
+E002,Bob Okafor,ops,21.00,40,H
+E003,Chen Wei,sal,2150.00,0,S

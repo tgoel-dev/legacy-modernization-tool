@@ -1,0 +1,6 @@
+anthropic>=2.15.0
+paramiko>=5.1.0
+PyYAML>=6.0.2
+psutil>=7.0.0
+Jinja2>=3.1.6
+pytest>=9.0.0

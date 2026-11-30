@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+data/*.db
+data/reports/
+workspaces/*
+!workspaces/.gitkeep
+sftp/inbox/*
+!sftp/inbox/.gitkeep
+sftp/outbox/*
+!sftp/outbox/.gitkeep
+sftp/host_keys/*
+!sftp/host_keys/.gitkeep

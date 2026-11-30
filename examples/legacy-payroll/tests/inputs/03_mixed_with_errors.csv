@@ -1,0 +1,10 @@
+emp_id,name,dept,rate,hours,type
+# imported from timeclock export
+E020,Ines Duarte,eng,47.80,41,H
+E021,Jamal Brooks,ops,twenty,40,H
+E022,Kim Sorensen,sal,3875.50,0,S
+E023,Lena Fischer,mkt,29.99,37.5,H
+E024,Marco Bianchi,ops,22.15,44
+E025,Nadia Petrova,adm,31.20,40,H
+
+E026,Omar Siddiqui,sal,1180.00,0,S

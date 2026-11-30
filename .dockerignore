@@ -1,0 +1,8 @@
+.venv
+.git
+workspaces
+data
+sftp
+tests
+**/__pycache__
+.env

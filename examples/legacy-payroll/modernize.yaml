@@ -1,0 +1,12 @@
+# Manifest for the legacy upload: how to run it and where its test inputs live.
+name: payroll
+version: 1.4.2
+run: python payroll.py {input}
+stdin: false
+runtime_version: python --version
+tests:
+  dir: tests/inputs
+  pattern: "*.csv"
+load_test:
+  iterations: 40
+  concurrency: 4

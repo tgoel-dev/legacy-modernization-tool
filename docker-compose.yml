@@ -1,13 +1,29 @@
-
 services:
   sftp:
-    image: atmoz/sftp:latest
+    image: atmoz/sftp:alpine
     container_name: legacy-sftp
     ports:
-      - "127.0.0.1:2222:22"
+      - "127.0.0.1:${SFTP_PORT:-2222}:22"
     volumes:
-      - ./sftp/inbox:/home/legacy/upload/inbox
-      - ./sftp/outbox:/home/legacy/upload/outbox
-      - ./sftp/host_keys:/etc/ssh/host_keys
-    command: "legacy:plnIbrof9sQEn:1001"
+      - ./sftp/inbox:/home/${SFTP_USER:-legacy}/upload/inbox
+      - ./sftp/outbox:/home/${SFTP_USER:-legacy}/upload/outbox
+    # user:password:uid  (set SFTP_USER / SFTP_PASSWORD in .env)
+    command: "${SFTP_USER:-legacy}:${SFTP_PASSWORD:?set SFTP_PASSWORD in .env}:1001"
+    restart: unless-stopped
+
+  # The watcher: polls the inbox over SFTP, runs the agent, tests, load test, report.
+  modernizer:
+    build: .
+    container_name: legacy-modernizer
+    depends_on: [sftp]
+    env_file: .env
+    environment:
+      TRANSPORT: sftp
+      SFTP_HOST: sftp
+      SFTP_PORT: "22"
+    volumes:
+      - ./instructions:/app/instructions:ro
+      - ./workspaces:/app/workspaces
+      - ./data:/app/data
+    command: ["python", "-m", "app.main", "watch"]
     restart: unless-stopped
