@@ -2,7 +2,8 @@
 
 Inputs (all inside a job's output directory):
     results/versions.json   - legacy/modern/tool/model/runtime versions + host info
-    results/agent.json      - agent run (turns, tokens, files written, summary)
+    results/documentation.json - documentation agent run (README.md in documentation/)
+    results/agent.json      - modernization agent run (turns, tokens, files written, summary)
     results/tests.json      - per-test outputs comparison + timing/memory
     results/load.json       - load-test results for both systems
     results/inventory.json  - file/line counts of the legacy vs modernized project
@@ -20,7 +21,7 @@ from typing import Any
 
 from jinja2 import Environment
 
-RESULT_FILES = ("versions", "agent", "tests", "load", "inventory")
+RESULT_FILES = ("versions", "documentation", "agent", "tests", "load", "inventory")
 
 
 def _load(results_dir: Path, name: str) -> dict[str, Any]:
@@ -108,9 +109,32 @@ def render_markdown(r: dict[str, Any]) -> str:
         f"| Agent model | {v.get('model', 'n/a')} | standards sha256 `{str(v.get('standards_sha256', ''))[:12]}` |",
         "",
         f"Host: {v.get('host', {}).get('platform', 'n/a')}, {v.get('host', {}).get('cpu_count', '?')} CPUs, "
-        f"{v.get('host', {}).get('memory_gb', '?')} GB RAM",
+        f"{v.get('host', {}).get('memory_gb', '?')} GB RAM. Execution: {_execution(v)}",
         "",
     ]
+    deployments = [(k, v.get(k, {}).get("deployment") or {}) for k in ("legacy", "modern")]
+    if any(d.get("mode") == "docker" for _, d in deployments):
+        lines += ["## Deployment", "", "| System | Image | Base image | Build (s) | Network |", "|---|---|---|---:|---|"]
+        for k, d in deployments:
+            lines.append(f"| {k} | {d.get('image', 'n/a')} | {d.get('base_image') or d.get('dockerfile', 'n/a')} "
+                         f"| {_fmt(d.get('build_seconds'))} | {d.get('network', 'n/a')} |")
+        lines += ["", "Times include `docker exec` overhead, which is the same for both systems. "
+                  "Peak memory is the container's peak over the whole suite.", ""]
+    doc = r.get("documentation") or {}
+    if doc:
+        du = doc.get("usage", {})
+        lines += [
+            "## Legacy documentation",
+            "",
+            "The documentation agent described the legacy system in "
+            "[documentation/README.md](documentation/README.md) before modernization.",
+            "",
+            f"- Result: {'success' if doc.get('success') else 'failed'}" + (f" ({doc['error']})" if doc.get("error") else ""),
+            f"- Turns: {doc.get('turns')}, duration {_fmt(doc.get('duration_seconds'), ' s')}, commands run: {doc.get('commands_run')}",
+            f"- Tokens: input {_fmt(du.get('input_tokens'))}, output {_fmt(du.get('output_tokens'))}, "
+            f"cache read {_fmt(du.get('cache_read_input_tokens'))}",
+            "",
+        ]
     if ts:
         lines += [
             "## Functional parity",
@@ -163,7 +187,7 @@ def render_markdown(r: dict[str, Any]) -> str:
     if ag:
         u = ag.get("usage", {})
         lines += [
-            "## Agent run",
+            "## Modernization agent run",
             "",
             f"- Result: {'success' if ag.get('success') else 'failed'}" + (f" ({ag['error']})" if ag.get("error") else ""),
             f"- Turns: {ag.get('turns')}, duration {_fmt(ag.get('duration_seconds'), ' s')}, commands run: {ag.get('commands_run')}",
@@ -233,8 +257,28 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
 <tr><td>Modernized system</td><td>{{ v.modern.version }}</td><td>{{ v.modern.runtime or 'n/a' }}</td></tr>
 <tr><td>Modernization tool</td><td>{{ v.tool_version }}</td><td>Python {{ v.host.python }}</td></tr>
 <tr><td>Agent model</td><td>{{ v.model }}</td><td>standards sha256 {{ (v.standards_sha256 or '')[:12] }}</td></tr>
-<tr><td>Host</td><td colspan="2">{{ v.host.platform }} · {{ v.host.cpu_count }} CPUs · {{ v.host.memory_gb }} GB</td></tr>
+<tr><td>Host</td><td colspan="2">{{ v.host.platform }} · {{ v.host.cpu_count }} CPUs · {{ v.host.memory_gb }} GB · {{ execution }}</td></tr>
 </table></div>
+
+{% if docker %}
+<h2>Deployment</h2>
+<div class="scroll"><table>
+<tr><th>System</th><th>Image</th><th>Base image</th><th class="n">Build s</th><th>Network</th></tr>
+{% for k in ['legacy', 'modern'] %}{% set d = v[k].deployment or {} %}<tr><td>{{ k }}</td><td>{{ d.image }}</td>
+<td>{{ d.base_image or d.dockerfile }}</td><td class="n">{{ fmt(d.build_seconds) }}</td><td>{{ d.network }}</td></tr>{% endfor %}
+</table></div>
+<p class="muted">Times include docker exec overhead, which is the same for both systems. Peak memory is the container's peak over the whole suite.</p>
+{% endif %}
+
+{% if doc %}
+<h2>Legacy documentation</h2>
+<div class="scroll"><table>
+<tr><td>README</td><td><a href="documentation/README.md">documentation/README.md</a></td></tr>
+<tr><td>Result</td><td>{{ 'success' if doc.success else 'failed' }}{% if doc.error %} — {{ doc.error }}{% endif %}</td></tr>
+<tr><td>Turns / duration</td><td>{{ doc.turns }} turns · {{ fmt(doc.duration_seconds) }} s · {{ doc.commands_run }} commands</td></tr>
+<tr><td>Tokens</td><td>in {{ fmt(doc.usage.input_tokens) }} · out {{ fmt(doc.usage.output_tokens) }} · cache read {{ fmt(doc.usage.cache_read_input_tokens) }}</td></tr>
+</table></div>
+{% endif %}
 
 {% if t.cases %}
 <h2>Functional tests</h2>
@@ -269,7 +313,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
 {% endif %}
 
 {% if ag %}
-<h2>Agent run</h2>
+<h2>Modernization agent run</h2>
 <div class="scroll"><table>
 <tr><td>Result</td><td>{{ 'success' if ag.success else 'failed' }}{% if ag.error %} — {{ ag.error }}{% endif %}</td></tr>
 <tr><td>Turns / duration</td><td>{{ ag.turns }} turns · {{ fmt(ag.duration_seconds) }} s · {{ ag.commands_run }} commands</td></tr>
@@ -297,10 +341,19 @@ _env.globals["fmt"] = _fmt
 _template = _env.from_string(HTML_TEMPLATE)
 
 
+def _execution(v: dict[str, Any]) -> str:
+    host = v.get("host") or {}
+    if host.get("execution") == "docker":
+        return f"Docker {host.get('docker') or ''}".strip()
+    return host.get("execution") or "local"
+
+
 def render_html(r: dict[str, Any]) -> str:
     v = {"legacy": {}, "modern": {}, "host": {}, **r["versions"]}
+    docker = any((v.get(k) or {}).get("deployment", {}).get("mode") == "docker" for k in ("legacy", "modern"))
     return _template.render(r=r, v=v, t=r["tests"], ts=r["tests"].get("summary"), ld=r["load"],
-                            ag=r["agent"], inv=r["inventory"])
+                            ag=r["agent"], doc=r.get("documentation") or {}, inv=r["inventory"],
+                            execution=_execution(v), docker=docker)
 
 
 # --------------------------------------------------------------------------- history
@@ -315,7 +368,7 @@ def render_history(jobs: list[dict[str, Any]], dest: Path) -> Path:
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for j in jobs:
-        s = json.loads(j["summary_json"]) if j.get("summary_json") else {}
+        s = (json.loads(j["summary_json"]) if j.get("summary_json") else None) or {}  # "null" for failed jobs
         parity = f"{s['passed']}/{s['tests']}" if s.get("tests") else "n/a"
         lines.append(
             f"| {j['id']} | {j.get('project') or '?'} | {j.get('legacy_version') or '?'} → {j.get('modern_version') or '?'} "

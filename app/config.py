@@ -57,6 +57,9 @@ class Settings:
     instructions_file: Path = field(
         default_factory=lambda: PROJECT_ROOT / "instructions" / "MODERNIZATION_STANDARDS.md"
     )
+    documentation_file: Path = field(
+        default_factory=lambda: PROJECT_ROOT / "instructions" / "DOCUMENTATION_STANDARDS.md"
+    )
     workspaces_dir: Path = field(default_factory=lambda: PROJECT_ROOT / "workspaces")
     database_path: Path = field(default_factory=lambda: PROJECT_ROOT / "data" / "modernizer.db")
     reports_dir: Path = field(default_factory=lambda: PROJECT_ROOT / "data" / "reports")
@@ -68,11 +71,27 @@ class Settings:
     max_agent_turns: int = 200
     agent_allow_commands: bool = True
     agent_command_timeout: int = 300
+    # Run the agent's commands as this OS user (POSIX only). In Docker this is an
+    # unprivileged user that cannot reach the Docker socket.
+    agent_command_user: str = ""
 
     # --- evaluation ------------------------------------------------------------
     test_timeout: int = 120
     load_iterations: int = 50
     load_concurrency: int = 4
+    # "local": run both systems as host processes. "docker": build an image per system,
+    # deploy it as a container and run every test inside it.
+    execution: str = "local"
+    docker_bin: str = "docker"
+    docker_default_image: str = "python:3.13-slim"
+    docker_network: str = "none"
+    docker_cleanup: bool = True
+
+    # --- web UI ----------------------------------------------------------------
+    web_host: str = "127.0.0.1"
+    web_port: int = 8080
+    web_allowed_hosts: str = "localhost,127.0.0.1"
+    max_upload_mb: int = 200
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -92,6 +111,7 @@ class Settings:
             local_outbox=_env_path("LOCAL_OUTBOX", d.local_outbox),
             poll_interval=float(os.environ.get("POLL_INTERVAL", d.poll_interval)),
             instructions_file=_env_path("INSTRUCTIONS_FILE", d.instructions_file),
+            documentation_file=_env_path("DOCUMENTATION_FILE", d.documentation_file),
             workspaces_dir=_env_path("WORKSPACES_DIR", d.workspaces_dir),
             database_path=_env_path("DATABASE_PATH", d.database_path),
             reports_dir=_env_path("REPORTS_DIR", d.reports_dir),
@@ -101,13 +121,28 @@ class Settings:
             max_agent_turns=int(os.environ.get("MAX_AGENT_TURNS", d.max_agent_turns)),
             agent_allow_commands=_env_bool("AGENT_ALLOW_COMMANDS", d.agent_allow_commands),
             agent_command_timeout=int(os.environ.get("AGENT_COMMAND_TIMEOUT", d.agent_command_timeout)),
+            agent_command_user=os.environ.get("AGENT_COMMAND_USER", d.agent_command_user),
             test_timeout=int(os.environ.get("TEST_TIMEOUT", d.test_timeout)),
             load_iterations=int(os.environ.get("LOAD_ITERATIONS", d.load_iterations)),
             load_concurrency=int(os.environ.get("LOAD_CONCURRENCY", d.load_concurrency)),
+            execution=os.environ.get("EXECUTION", d.execution).lower(),
+            docker_bin=os.environ.get("DOCKER_BIN", d.docker_bin),
+            docker_default_image=os.environ.get("DOCKER_DEFAULT_IMAGE", d.docker_default_image),
+            docker_network=os.environ.get("DOCKER_NETWORK", d.docker_network),
+            docker_cleanup=_env_bool("DOCKER_CLEANUP", d.docker_cleanup),
+            web_host=os.environ.get("WEB_HOST", d.web_host),
+            web_port=int(os.environ.get("WEB_PORT", d.web_port)),
+            web_allowed_hosts=os.environ.get("WEB_ALLOWED_HOSTS", d.web_allowed_hosts),
+            max_upload_mb=int(os.environ.get("MAX_UPLOAD_MB", d.max_upload_mb)),
         )
 
+    @property
+    def staging_dir(self) -> Path:
+        """Browser uploads wait here until they are pushed to the SFTP inbox."""
+        return self.workspaces_dir / "_staging"
+
     def ensure_dirs(self) -> None:
-        for p in (self.workspaces_dir, self.database_path.parent, self.reports_dir):
+        for p in (self.workspaces_dir, self.staging_dir, self.database_path.parent, self.reports_dir):
             p.mkdir(parents=True, exist_ok=True)
         if self.transport == "local":
             self.local_inbox.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LMT · Legacy Modernization Tool</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1d1d1b;--muted:#6b6b66;--line:#e3e2dc;--accent:#2f5bd3;--accent-ink:#fff;
+  --ok:#1f7a4d;--warn:#a86b00;--bad:#b3261e;--soft:#f0efe9}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--ink:#ecebe6;--muted:#a3a29b;--line:#33322e;
+  --accent:#7d9bff;--accent-ink:#0e1430;--ok:#5cc28f;--warn:#e0a640;--bad:#f0857d;--soft:#262624}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 28px;border-bottom:1px solid var(--line);background:var(--card)}
+header h1{font-size:17px;margin:0;font-weight:650}header h1 span{color:var(--muted);font-weight:400}
+.pills{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.pill{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+main{max-width:1180px;margin:0 auto;padding:24px 20px 60px;display:grid;gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.card h2{font-size:15px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.step{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:700}
+.hint{color:var(--muted);margin:0 0 14px}
+button,.btn{font:inherit;border-radius:8px;padding:7px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block}
+button:hover:not(:disabled),.btn:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.selected{margin-top:12px;color:var(--muted)}
+.msg{margin-top:10px;padding:8px 12px;border-radius:8px;background:var(--soft)}
+.msg.bad{color:var(--bad)}.msg.warn{color:var(--warn)}.msg.ok{color:var(--ok)}
+.folders{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.folder{border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:120px}
+.folder h3{margin:0;font-size:12px;font-weight:600;padding:8px 12px;background:var(--soft);border-bottom:1px solid var(--line);font-family:ui-monospace,Consolas,monospace}
+.folder ul{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto}
+.folder li{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line)}
+.folder li:last-child{border-bottom:0}
+.folder .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+.folder .size{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.folder .empty{color:var(--muted);padding:12px;font-style:italic}
+.folder li button{padding:3px 10px;font-size:12.5px}
+.stepper{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:14px 0 6px}
+.stage{font-size:12px;text-align:center;color:var(--muted)}
+.stage .bar{height:6px;border-radius:99px;background:var(--line);margin-bottom:6px}
+.stage.done .bar{background:var(--ok)}.stage.done{color:var(--ink)}
+.stage.active .bar{background:var(--accent);animation:pulse 1.2s ease-in-out infinite}.stage.active{color:var(--ink);font-weight:600}
+.stage.failed .bar{background:var(--bad)}.stage.failed{color:var(--bad);font-weight:600}
+@keyframes pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.stage.active .bar{animation:none}}
+.jobhead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.jobhead .id{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--muted)}
+.verdict{font-weight:700}.PASS{color:var(--ok)}.PARITY.GAPS,.NO.TESTS{color:var(--warn)}.FAILED{color:var(--bad)}
+iframe{width:100%;height:560px;border:1px solid var(--line);border-radius:10px;background:var(--card);margin-top:12px}
+.links{margin-top:12px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:600}
+td.mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+tr.pick{cursor:pointer}tr.pick:hover td{background:var(--soft)}
+.scroll{overflow-x:auto}
+.muted{color:var(--muted)}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>LMT <span>Legacy Modernization Tool</span></h1>
+  <div class="pills" id="pills"></div>
+</header>
+<main>
+
+<section class="card">
+  <h2><span class="step">1</span> Upload a legacy project</h2>
+  <p class="hint">Choose a <code>.zip</code> or a folder. The project needs a <code>modernize.yaml</code> at its root
+    that says how to run it and where its test inputs are.</p>
+  <div class="row">
+    <label class="btn" for="zipInput">Choose .zip</label>
+    <input id="zipInput" type="file" accept=".zip">
+    <label class="btn" for="dirInput">Choose folder</label>
+    <input id="dirInput" type="file" webkitdirectory multiple>
+    <button class="primary" id="uploadBtn" disabled>Upload to SFTP inbox</button>
+  </div>
+  <div class="selected" id="selected">Nothing selected.</div>
+  <div id="uploadMsg"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step">2</span> SFTP folders</h2>
+  <p class="hint">Live view of the SFTP server. Projects that are ready in the inbox can be evaluated:
+    LMT documents the code, shows the README, modernizes it, deploys both versions, tests them and writes the report.</p>
+  <div id="sftpError"></div>
+  <div class="folders" id="folders"></div>
+</section>
+
+<section class="card" id="jobCard" hidden>
+  <h2><span class="step">3</span> Job</h2>
+  <div class="jobhead"><strong id="jobTitle"></strong><span class="id" id="jobId"></span><span id="jobVerdict"></span></div>
+  <div class="stepper" id="stepper"></div>
+  <div id="jobMsg"></div>
+  <div class="links row" id="jobLinks"></div>
+  <iframe id="readme" title="README.md written by the documentation step" sandbox="" hidden></iframe>
+</section>
+
+<section class="card">
+  <h2>Job history</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Job</th><th>Project</th><th>Versions</th><th>Status</th><th>Verdict</th><th>Started</th></tr></thead>
+    <tbody id="history"><tr><td colspan="6" class="muted">No jobs yet.</td></tr></tbody>
+  </table></div>
+</section>
+
+</main>
+<script>
+"use strict";
+const STAGES = [
+  ["received", "Received"], ["documenting", "Documenting"], ["documented", "README"],
+  ["modernizing", "Modernizing"], ["deploying", "Deploying"], ["testing", "Testing"],
+  ["load_testing", "Load test"], ["completed", "Report"],
+];
+const ORDER = {received: 0, downloaded: 0, documenting: 1, documented: 2, modernizing: 3,
+               deploying: 4, testing: 5, load_testing: 6, completed: 7};
+const FOLDERS = [["inbox", "upload/inbox"], ["inbox/processed", "inbox/processed"],
+                 ["inbox/failed", "inbox/failed"], ["outbox", "upload/outbox"]];
+let state = null, currentJob = null, furthest = {}, readmeLoadedFor = null, selection = [];
+
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return n;
+}
+function size(b) {
+  if (b == null) return "";
+  const u = ["B", "KB", "MB", "GB"]; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return `${b.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+function msg(target, text, kind = "") { $(target).replaceChildren(text ? el("div", {class: `msg ${kind}`}, text) : ""); }
+async function api(path, opts = {}) {
+  const res = await fetch(path, {...opts, headers: {"X-LMT": "1", ...(opts.headers || {})}});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
+  return data;
+}
+
+// ---------------------------------------------------------------- upload
+function choose(files, kind) {
+  selection = [...files].filter(f => !/(^|\/)(__pycache__|\.git|node_modules|\.venv)\//.test(f.webkitRelativePath || f.name));
+  const total = selection.reduce((s, f) => s + f.size, 0);
+  $("selected").textContent = !selection.length ? "Nothing selected." : kind === "zip"
+    ? `${selection[0].name} (${size(total)})`
+    : `Folder ${selection[0].webkitRelativePath.split("/")[0]}: ${selection.length} files, ${size(total)}`;
+  $("uploadBtn").disabled = !selection.length;
+  msg("uploadMsg", "");
+}
+$("zipInput").addEventListener("change", e => { choose(e.target.files, "zip"); e.target.value = ""; });
+$("dirInput").addEventListener("change", e => { choose(e.target.files, "dir"); e.target.value = ""; });
+$("uploadBtn").addEventListener("click", async () => {
+  const files = selection, batch = crypto.randomUUID();
+  $("uploadBtn").disabled = true;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      msg("uploadMsg", `Uploading ${i + 1} of ${files.length}…`);
+      const path = files[i].webkitRelativePath || files[i].name;
+      await api(`/api/upload?batch=${batch}&path=${encodeURIComponent(path)}`, {method: "POST", body: files[i]});
+    }
+    msg("uploadMsg", "Sending to the SFTP inbox…");
+    const r = await api(`/api/upload/commit?batch=${batch}`, {method: "POST"});
+    msg("uploadMsg", r.warning ? `Uploaded ${r.item}. ${r.warning}` : `Uploaded ${r.item} to ${r.uploaded}.`,
+        r.warning ? "warn" : "ok");
+    selection = []; $("selected").textContent = "Nothing selected.";
+    refresh();
+  } catch (e) {
+    msg("uploadMsg", `Upload failed: ${e.message}`, "bad");
+    $("uploadBtn").disabled = !selection.length;
+  }
+});
+
+// ---------------------------------------------------------------- folders
+function renderFolders() {
+  msg("sftpError", state.sftp_error ? `Cannot reach the SFTP server: ${state.sftp_error}` : "", "bad");
+  $("folders").replaceChildren(...FOLDERS.map(([key, label]) => {
+    const entries = state.sftp[key] || [];
+    const items = entries.map(e => el("li", {},
+      el("span", {class: "name", title: e.name}, e.type === "dir" ? `${e.name}/` : e.name),
+      el("span", {class: "size"}, size(e.size)),
+      e.ready ? el("button", {class: "primary", disabled: !!state.running,
+        title: state.running ? "Another job is running" : "Document, modernize, deploy, test and report",
+        onclick: () => evaluate(e.name)}, "Evaluate") : null));
+    return el("div", {class: "folder"}, el("h3", {}, label),
+      items.length ? el("ul", {}, items) : el("div", {class: "empty"}, "empty"));
+  }));
+}
+async function evaluate(item) {
+  try {
+    const r = await api(`/api/jobs?item=${encodeURIComponent(item)}`, {method: "POST"});
+    currentJob = r.job_id; readmeLoadedFor = null;
+    await refresh();
+    $("jobCard").scrollIntoView({behavior: "smooth", block: "start"});
+  } catch (e) { alert(`Could not start the job: ${e.message}`); }
+}
+
+// ---------------------------------------------------------------- job
+function renderJob(job) {
+  $("jobCard").hidden = false;
+  $("jobTitle").textContent = `${job.project || job.item}` +
+    (job.legacy_version ? ` ${job.legacy_version} → ${job.modern_version || "…"}` : "");
+  $("jobId").textContent = job.id;
+  $("jobVerdict").replaceChildren(job.verdict ? el("span", {class: `verdict ${job.verdict}`}, job.verdict) : "");
+  const failed = job.status === "failed";
+  let idx = ORDER[job.status];
+  if (idx != null) furthest[job.id] = Math.max(furthest[job.id] ?? 0, idx);
+  // A failed job keeps the last stage this page saw, or what its files prove.
+  if (failed) idx = Math.max(furthest[job.id] ?? 0, job.readme_ready ? 3 : 1);
+  $("stepper").replaceChildren(...STAGES.map(([, label], i) => {
+    let cls = "stage";
+    if (job.status === "completed" || i < idx) cls += " done";
+    else if (i === idx) cls += failed ? " failed" : " active";
+    return el("div", {class: cls}, el("div", {class: "bar"}), label);
+  }));
+  if (failed) msg("jobMsg", `Failed: ${job.error || "see the report"}`, "bad");
+  else if (job.status === "completed") msg("jobMsg", job.outbox ? `Finished. Output uploaded to ${job.outbox}` : "Finished.", "ok");
+  else msg("jobMsg", job.readme_ready ? "README ready below. Modernization continues…" : "Working…");
+
+  const base = `/jobs/${encodeURIComponent(job.id)}`;
+  const links = [];
+  if (job.readme_ready) links.push(el("a", {class: "btn", href: `${base}/files/documentation/README.md`, target: "_blank", rel: "noopener"}, "README.md (raw)"));
+  if (job.report_ready) {
+    links.unshift(el("a", {class: "btn", href: `${base}/files/report.html`, target: "_blank", rel: "noopener"}, "Open report"));
+    links.push(el("a", {class: "btn", href: `${base}/files/report.md`, target: "_blank", rel: "noopener"}, "report.md"),
+               el("a", {class: "btn", href: `${base}/files/report.json`, target: "_blank", rel: "noopener"}, "report.json"));
+  }
+  $("jobLinks").replaceChildren(...links);
+  const frame = $("readme");
+  frame.hidden = !job.readme_ready;
+  if (job.readme_ready && readmeLoadedFor !== job.id) { frame.src = `${base}/readme`; readmeLoadedFor = job.id; }
+}
+function renderHistory() {
+  const rows = state.jobs.map(j => el("tr", {class: "pick", onclick: () => { currentJob = j.id; readmeLoadedFor = null; refresh(); }},
+    el("td", {class: "mono"}, j.id), el("td", {}, j.project || j.item),
+    el("td", {}, j.legacy_version ? `${j.legacy_version} → ${j.modern_version || "?"}` : ""),
+    el("td", {}, j.status), el("td", {}, j.verdict ? el("span", {class: `verdict ${j.verdict}`}, j.verdict) : ""),
+    el("td", {class: "muted"}, (j.created_at || "").replace("T", " ").replace("+00:00", " UTC"))));
+  $("history").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", {colspan: 6, class: "muted"}, "No jobs yet."))]));
+}
+
+// ---------------------------------------------------------------- loop
+let timer = null;
+async function refresh() {
+  clearTimeout(timer);
+  try {
+    state = await api("/api/state");
+    $("pills").replaceChildren(el("span", {class: "pill"}, `v${state.version}`),
+      el("span", {class: "pill"}, `SFTP: ${state.transport}`), el("span", {class: "pill"}, `run: ${state.execution}`),
+      el("span", {class: "pill"}, state.model));
+    if (!currentJob) currentJob = state.running || (state.jobs[0] && state.jobs[0].id) || null;
+    renderFolders(); renderHistory();
+    if (currentJob) renderJob(await api(`/api/jobs/${encodeURIComponent(currentJob)}`));
+  } catch (e) {
+    msg("sftpError", `LMT is not responding: ${e.message}`, "bad");
+  }
+  timer = setTimeout(refresh, state && state.running ? 2000 : 6000);
+}
+refresh();
+</script>
+</body>
+</html>

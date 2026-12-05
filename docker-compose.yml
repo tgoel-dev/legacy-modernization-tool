@@ -11,19 +11,32 @@ services:
     command: "${SFTP_USER:-legacy}:${SFTP_PASSWORD:?set SFTP_PASSWORD in .env}:1001"
     restart: unless-stopped
 
-  # The watcher: polls the inbox over SFTP, runs the agent, tests, load test, report.
+  # LMT: web UI on http://localhost:8080. Talks to the SFTP server, runs the agent, and
+  # deploys the legacy and modernized systems as sibling containers to test them.
   modernizer:
     build: .
     container_name: legacy-modernizer
     depends_on: [sftp]
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
+      SFTP_PASSWORD: ${SFTP_PASSWORD:?set SFTP_PASSWORD in .env}
       TRANSPORT: sftp
       SFTP_HOST: sftp
       SFTP_PORT: "22"
+      EXECUTION: docker
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: "8080"
+      AGENT_COMMAND_USER: lmtsandbox
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"   # localhost only: the UI has no login
     volumes:
       - ./instructions:/app/instructions:ro
       - ./workspaces:/app/workspaces
       - ./data:/app/data
-    command: ["python", "-m", "app.main", "watch"]
+      # Lets LMT build and run the test containers. Anything with this socket controls
+      # Docker on the host, which is why agent commands run as lmtsandbox.
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: ["python", "-m", "app.main", "serve"]
     restart: unless-stopped

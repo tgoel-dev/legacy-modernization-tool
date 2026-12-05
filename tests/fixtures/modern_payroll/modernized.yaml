@@ -3,3 +3,5 @@ version: 2.0.0
 run: "{python} main.py {input}"
 stdin: false
 runtime_version: "{python} --version"
+docker:
+  image: python:3.13-slim

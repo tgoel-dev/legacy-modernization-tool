@@ -31,9 +31,17 @@ run: <command; use {input} for the test file path and {python} for the Python in
 stdin: <true|false - must match how the legacy system reads its input>
 runtime_version: <command that prints the runtime version, e.g. "{python} --version">
 setup: <optional one-time setup command; omit if not needed>
+docker:
+  image: <base image that can run the project, e.g. python:3.13-slim>
 ```
 
 The command runs with the output root as its working directory.
+
+LMT deploys the modernized project in Docker to test it. It builds an image
+`FROM <docker.image>`, copies the output root to `/app`, runs `setup` during the
+build, and runs the tests in that container with no network access. `{python}`
+becomes `python` inside the container. The project must therefore run on that
+image alone, after `setup`.
 
 ## 3. Required deliverables
 

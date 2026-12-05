@@ -1,6 +1,7 @@
 """Command-line entry point.
 
-    python -m app.main watch                 # poll the SFTP inbox forever
+    python -m app.main serve                 # web UI: SFTP folders, upload, Evaluate button, README, reports
+    python -m app.main watch                 # headless: poll the SFTP inbox forever
     python -m app.main run-once              # process whatever is in the inbox now
     python -m app.main upload <project_dir>  # zip a legacy project and upload it to the inbox
     python -m app.main evaluate <job_id>     # re-run tests/load test/report for a job (no agent)
@@ -25,7 +26,8 @@ from .sftp_watcher import make_transport, zip_directory
 
 
 def _orchestrator(settings: Settings) -> Orchestrator:
-    return Orchestrator(settings, make_transport(settings), Database(settings.database_path))
+    # One connection per SFTP operation: long jobs must survive idle-connection drops.
+    return Orchestrator(settings, make_transport(settings, per_call=True), Database(settings.database_path))
 
 
 def _legacy_root(job_dir: Path) -> Path:
@@ -41,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--transport", choices=["sftp", "local"], help="override TRANSPORT")
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    sv = sub.add_parser("serve")
+    sv.add_argument("--host", help="override WEB_HOST")
+    sv.add_argument("--port", type=int, help="override WEB_PORT")
     sub.add_parser("watch")
     sub.add_parser("run-once")
     up = sub.add_parser("upload")
@@ -62,6 +67,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.transport:
         settings.transport = args.transport
     settings.ensure_dirs()
+
+    if args.cmd == "serve":
+        from .web import serve  # imports the markdown renderer only when needed
+
+        settings.web_host = args.host or settings.web_host
+        settings.web_port = args.port or settings.web_port
+        try:
+            serve(settings)
+        except KeyboardInterrupt:
+            pass
+        return 0
 
     if args.cmd == "watch":
         try:
@@ -101,7 +117,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "report":
         if args.job_id:
             out = settings.workspaces_dir / args.job_id / "output"
-            compile_report(out, args.job_id)
+            job = db.get_job(args.job_id) or {}
+            # Keep the job's real outcome; a failed job must not turn into "NO TESTS".
+            status = "failed" if job.get("status") == "failed" else "completed"
+            compile_report(out, args.job_id, status, job.get("error"))
             print(out / "report.html")
         else:
             print(render_history(db.list_jobs(), settings.reports_dir / "history.md"))

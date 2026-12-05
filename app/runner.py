@@ -11,7 +11,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import psutil
 
@@ -140,9 +140,17 @@ class TestCaseResult:
     diff: str = ""
 
 
+class Runnable(Protocol):
+    """Anything that can run one test input: a local process or a deployed container (see deploy.py)."""
+
+    def execute(self, input_path: Path, timeout: float, sample_memory: bool = True) -> Execution: ...
+
+
 @dataclass
 class TestSuiteResult:
     cases: list[TestCaseResult] = field(default_factory=list)
+    # Docker runs have no per-process memory sample; the container's peak is used instead.
+    container_peak_mb: dict[str, float | None] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         n = len(self.cases)
@@ -156,7 +164,7 @@ class TestSuiteResult:
                 "total_ms": round(sum(times), 2),
                 "mean_ms": round(sum(times) / len(times), 2) if times else None,
                 "max_ms": max(times) if times else None,
-                "peak_memory_mb": max(mems) if mems else None,
+                "peak_memory_mb": max(mems) if mems else self.container_peak_mb.get(system),
                 "failures": sum(not r["ok"] for r in runs),
             }
 
@@ -207,7 +215,7 @@ def run_setup(spec: SystemSpec, timeout: float) -> dict[str, Any] | None:
     }
 
 
-def run_test_suite(legacy: SystemSpec, modern: SystemSpec, test_files: list[Path],
+def run_test_suite(legacy: Runnable, modern: Runnable, test_files: list[Path],
                    results_dir: Path, timeout: float) -> TestSuiteResult:
     """Run every test file through both systems; outputs land in results_dir/{legacy,modern}/."""
     legacy_dir, modern_dir = results_dir / "legacy", results_dir / "modern"
@@ -216,8 +224,8 @@ def run_test_suite(legacy: SystemSpec, modern: SystemSpec, test_files: list[Path
     suite = TestSuiteResult()
     for test in test_files:
         out_name = test.name + ".out"
-        lx = execute(legacy, test, timeout)
-        mx = execute(modern, test, timeout)
+        lx = legacy.execute(test, timeout)
+        mx = modern.execute(test, timeout)
         status, diff = compare(lx.stdout, mx.stdout)
         # Failing on bad input is fine as long as both systems fail the same way.
         if lx.ok != mx.ok or lx.exit_code != mx.exit_code:
