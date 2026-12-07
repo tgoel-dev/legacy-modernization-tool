@@ -61,6 +61,13 @@ def test_end_to_end_local(settings, scripted_model):
     assert len(report["versions"]["standards_sha256"]) == 64
     assert (settings.reports_dir / "history.md").read_text().count(job_id) == 1
 
+    # documentation step ran first, and its README was handed to the modernization agent
+    assert (outbox / "documentation" / "README.md").read_text().startswith("# Weekly payroll calculator")
+    assert report["documentation"]["success"] and report["documentation"]["turns"] == 3
+    assert "Weekly payroll calculator" in scripted_model.calls[0]["messages"][0]["content"]
+    assert "documentation/README.md" in (outbox / "report.md").read_text()
+    assert report["versions"]["legacy"]["deployment"]["mode"] == "local"
+
 
 def test_parity_gap_is_detected(settings, scripted_model, tmp_path: Path):
     """If the modern system diverges, the report must say so and keep the diff."""

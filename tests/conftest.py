@@ -14,6 +14,18 @@ from app.config import Settings  # noqa: E402
 
 FIXTURE_MODERN = ROOT / "tests" / "fixtures" / "modern_payroll"
 EXAMPLE_LEGACY = ROOT / "examples" / "legacy-payroll"
+README_TEXT = """# Weekly payroll calculator
+
+## Overview
+Reads a CSV of employee hours and prints a weekly payroll report.
+
+## Processing logic
+| Rule | Value |
+|---|---|
+| Overtime | hours above 40 at 1.5x |
+
+<script>alert('README content must never run')</script>
+"""
 
 
 @pytest.fixture
@@ -75,8 +87,22 @@ class ScriptedModel:
                       "end_turn"),
         ]
 
+        # The documentation step: read the code, write README.md, finish.
+        self.doc_calls: list[dict[str, Any]] = []
+        self.doc_script = [
+            _response([_block(type="tool_use", id="d1", name="read_file", input={"root": "legacy", "path": "payroll.py"})],
+                      "tool_use"),
+            _response([_block(type="tool_use", id="d2", name="write_file",
+                              input={"path": "README.md", "content": README_TEXT})], "tool_use"),
+            _response([_block(type="text", text="Documented the weekly payroll calculator.")], "end_turn"),
+        ]
+
     def __call__(self, **params: Any) -> SimpleNamespace:
-        self.calls.append({**params, "messages": list(params["messages"])})  # snapshot
+        snapshot = {**params, "messages": list(params["messages"])}
+        if "DOCUMENTATION STANDARDS" in params["system"]:
+            self.doc_calls.append(snapshot)
+            return self.doc_script[len(self.doc_calls) - 1]
+        self.calls.append(snapshot)
         return self.script[len(self.calls) - 1]
 
 

@@ -1,4 +1,8 @@
-"""The modernization agent: a Claude tool-use loop over the legacy project.
+"""The LMT agent: a Claude tool-use loop over the legacy project.
+
+It runs two tasks with the same tools and sandbox:
+  * DOCUMENT  - explain what the legacy code does in a README.md (DOCUMENTATION_STANDARDS.md),
+  * MODERNIZE - rewrite the project to MODERNIZATION_STANDARDS.md, using that README as context.
 
 The agent gets:
   * the constant standards file (instructions/MODERNIZATION_STANDARDS.md) as its system prompt,
@@ -51,6 +55,44 @@ Process:
 
 Paths in tool calls are relative to the chosen root and always use forward slashes.
 """
+
+DOCUMENT_PREAMBLE = f"""You are a senior software engineer documenting a legacy system before it is modernized.
+
+You work through tools only. Two roots exist:
+  * "legacy" - the uploaded legacy project (read-only).
+  * "output" - an empty documentation folder (read/write).
+
+Process:
+1. Read {LEGACY_MANIFEST} first (how the system is run and where its test inputs are), then
+   every source file. Do not guess: base every statement on code you have read.
+2. If run_command is available, run the legacy system on a few of its test inputs so you can
+   describe real behaviour and real output.
+3. Write README.md at the output root, following the DOCUMENTATION STANDARDS below.
+4. Finish with a two-sentence plain-text summary. Do not modify or rewrite the code.
+
+Paths in tool calls are relative to the chosen root and always use forward slashes.
+"""
+
+
+@dataclass(frozen=True)
+class AgentTask:
+    name: str
+    preamble: str
+    heading: str            # heading the instruction file is placed under in the system prompt
+    required_output: str    # the run fails unless the agent writes this file
+    request: str            # first user message (the file listing is appended)
+
+
+MODERNIZE = AgentTask(
+    name="modernize", preamble=AGENT_PREAMBLE, heading="MODERNIZATION STANDARDS",
+    required_output=MODERN_MANIFEST,
+    request="Modernize the legacy project according to the standards.",
+)
+DOCUMENT = AgentTask(
+    name="document", preamble=DOCUMENT_PREAMBLE, heading="DOCUMENTATION STANDARDS",
+    required_output="README.md",
+    request="Document what the legacy project does, according to the documentation standards.",
+)
 
 # --------------------------------------------------------------------------- tools
 
@@ -171,6 +213,20 @@ def _truncate(text: str, limit: int) -> str:
     return f"{text[:half]}\n... [{len(text) - limit} characters truncated] ...\n{text[-half:]}"
 
 
+def command_identity(user: str) -> dict[str, Any]:
+    """subprocess kwargs that run a command as ``user`` with that user's group only.
+
+    ``user=`` alone keeps the parent's group (root), which would still open a
+    group-readable Docker socket, so the group and supplementary groups are replaced too.
+    """
+    if not user:
+        return {}
+    import pwd  # POSIX only; AGENT_COMMAND_USER is unset on Windows
+
+    entry = pwd.getpwnam(user)
+    return {"user": entry.pw_uid, "group": entry.pw_gid, "extra_groups": []}
+
+
 class Workspace:
     """Implements the tools with path sandboxing."""
 
@@ -263,6 +319,7 @@ class Workspace:
                 input=stdin_data,
                 capture_output=True,
                 timeout=self.settings.agent_command_timeout,
+                **command_identity(self.settings.agent_command_user),
             )
         except subprocess.TimeoutExpired:
             return f"Command timed out after {self.settings.agent_command_timeout}s."
@@ -337,9 +394,10 @@ class ModernizationAgent:
         # Streaming + client tools: stream large inputs (file bodies) as generated.
         return [{**t, "eager_input_streaming": True} for t in tools]
 
-    def _system_prompt(self) -> str:
-        standards = self.settings.instructions_file.read_text(encoding="utf-8")
-        return f"{AGENT_PREAMBLE}\n\n===== MODERNIZATION STANDARDS =====\n\n{standards}"
+    def _system_prompt(self, task: AgentTask) -> str:
+        path = self.settings.documentation_file if task is DOCUMENT else self.settings.instructions_file
+        standards = path.read_text(encoding="utf-8")
+        return f"{task.preamble}\n\n===== {task.heading} =====\n\n{standards}"
 
     def _request(self, messages: list[dict[str, Any]], system: str, tools: list[dict[str, Any]]) -> Any:
         """One model request. Re-issues the request if the stream yields unparseable tool JSON."""
@@ -364,23 +422,25 @@ class ModernizationAgent:
                 log.warning("Unparseable tool input from stream (%s); re-issuing request", exc)
         raise RuntimeError("unreachable")
 
-    def run(self, legacy_root: Path, output_root: Path, log_path: Path | None = None) -> AgentResult:
+    def document(self, legacy_root: Path, docs_root: Path, log_path: Path | None = None) -> AgentResult:
+        """Write docs_root/README.md explaining what the legacy project does."""
+        return self.run(legacy_root, docs_root, log_path, task=DOCUMENT)
+
+    def run(self, legacy_root: Path, output_root: Path, log_path: Path | None = None,
+            task: AgentTask = MODERNIZE, context: str | None = None) -> AgentResult:
+        """Run one agent task. ``context`` (e.g. the README from the documentation step) is
+        added to the first message."""
         output_root.mkdir(parents=True, exist_ok=True)
         ws = Workspace(legacy_root, output_root, self.settings)
         tools = self._tools()
         tool_index = {t["name"]: t for t in tools}
-        system = self._system_prompt()
+        system = self._system_prompt(task)
         listing = ws.list_files("legacy", ".")
-        messages: list[dict[str, Any]] = [
-            {
-                "role": "user",
-                "content": (
-                    "Modernize the legacy project according to the standards.\n\n"
-                    f"Legacy project file listing:\n{listing}\n\n"
-                    f"The output directory is currently empty. Remember to write {MODERN_MANIFEST}."
-                ),
-            }
-        ]
+        first = f"{task.request}\n\nLegacy project file listing:\n{listing}\n\n"
+        if context:
+            first += f"{context}\n\n"
+        first += f"The output directory is currently empty. Remember to write {task.required_output}."
+        messages: list[dict[str, Any]] = [{"role": "user", "content": first}]
         usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
         tool_calls: dict[str, int] = {}
         served_by: list[str] = []
@@ -462,9 +522,8 @@ class ModernizationAgent:
             if logf:
                 logf.close()
 
-        manifest_ok = (output_root / MODERN_MANIFEST).is_file()
-        if error is None and not manifest_ok:
-            error = f"Agent finished without writing {MODERN_MANIFEST}"
+        if error is None and not (output_root / task.required_output).is_file():
+            error = f"Agent finished without writing {task.required_output}"
         return AgentResult(
             success=error is None,
             summary=summary,

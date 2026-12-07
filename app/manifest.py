@@ -15,9 +15,13 @@ Example ``modernize.yaml``::
     load_test:
       iterations: 50
       concurrency: 4
+    docker:                          # used when EXECUTION=docker
+      image: python:3.13-slim        # base image for the generated Dockerfile
+      # dockerfile: Dockerfile       # or: build the project's own Dockerfile instead
 
-``modernized.yaml`` uses the same ``name``/``version``/``run``/``stdin`` keys plus an
-optional ``setup`` command run once before testing.
+``modernized.yaml`` uses the same ``name``/``version``/``run``/``stdin``/``docker`` keys
+plus an optional ``setup`` command run once before testing (inside the image build
+when EXECUTION=docker).
 
 Command placeholders: ``{input}``, ``{python}`` (the tool's interpreter), ``{root}``.
 """
@@ -47,6 +51,8 @@ class SystemSpec:
     stdin: bool = False
     setup: str | None = None
     runtime_version_cmd: str | None = None
+    docker_image: str | None = None   # base image for a generated Dockerfile
+    dockerfile: str | None = None     # project-relative Dockerfile to build instead
 
 
 @dataclass
@@ -77,6 +83,9 @@ def _system(data: dict[str, Any], root: Path, source: str) -> SystemSpec:
     run = data.get("run")
     if not run or not isinstance(run, str):
         raise ManifestError(f"{source}: 'run' command is required")
+    docker = data.get("docker") or {}
+    if not isinstance(docker, dict):
+        raise ManifestError(f"{source}: 'docker' must be a mapping")
     return SystemSpec(
         name=str(data.get("name") or root.name),
         version=str(data.get("version") or "0.0.0"),
@@ -85,6 +94,8 @@ def _system(data: dict[str, Any], root: Path, source: str) -> SystemSpec:
         stdin=bool(data.get("stdin", False)),
         setup=data.get("setup") or None,
         runtime_version_cmd=data.get("runtime_version") or None,
+        docker_image=docker.get("image") or None,
+        dockerfile=docker.get("dockerfile") or None,
     )
 
 

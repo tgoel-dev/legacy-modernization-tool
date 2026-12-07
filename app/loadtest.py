@@ -14,8 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from .manifest import SystemSpec
-from .runner import execute
+from .runner import Runnable
 
 
 def percentile(values: list[float], pct: float) -> float | None:
@@ -27,14 +26,14 @@ def percentile(values: list[float], pct: float) -> float | None:
     return round(ordered[lo] + (ordered[hi] - ordered[lo]) * (k - lo), 2)
 
 
-def load_test(spec: SystemSpec, test_files: list[Path], iterations: int, concurrency: int,
+def load_test(system: Runnable, test_files: list[Path], iterations: int, concurrency: int,
               timeout: float) -> dict[str, Any]:
     if not test_files or iterations <= 0:
         return {"skipped": True, "reason": "no test files" if not test_files else "iterations=0"}
     inputs = list(itertools.islice(itertools.cycle(test_files), iterations))
 
     def one(path: Path) -> tuple[float, bool]:
-        ex = execute(spec, path, timeout, sample_memory=False)
+        ex = system.execute(path, timeout, sample_memory=False)
         return ex.duration_ms, ex.ok
 
     start = time.perf_counter()

@@ -17,7 +17,7 @@ import stat
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Callable, Protocol
 
 from .config import Settings
 
@@ -35,6 +35,7 @@ class InboxItem:
 
 class Transport(Protocol):
     def list_ready(self) -> list[InboxItem]: ...
+    def listing(self) -> dict[str, list[dict[str, Any]]]: ...
     def download(self, item: InboxItem, dest: Path) -> Path: ...
     def upload_dir(self, local_dir: Path, remote_name: str) -> str: ...
     def archive(self, item: InboxItem, ok: bool) -> None: ...
@@ -59,13 +60,21 @@ def extract_project(archive: Path, dest: Path) -> Path:
     return dest
 
 
-def zip_directory(src: Path, dest_zip: Path) -> Path:
+def zip_directory(src: Path, dest_zip: Path, arc_root: str | None = None) -> Path:
+    """Zip ``src`` with every member under one top-level folder (``arc_root``, default src.name)."""
     dest_zip.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(dest_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(src.rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts:
-                zf.write(path, Path(src.name) / path.relative_to(src))
+                zf.write(path, Path(arc_root or src.name) / path.relative_to(src))
     return dest_zip
+
+
+def _entry(name: str, is_dir: bool, size: int | None, ready: bool = False) -> dict[str, Any]:
+    return {"name": name, "type": "dir" if is_dir else "file", "size": None if is_dir else size, "ready": ready}
+
+
+LISTED_FOLDERS = ("inbox", "inbox/processed", "inbox/failed", "outbox")
 
 
 # --------------------------------------------------------------------------- local
@@ -90,6 +99,21 @@ class LocalTransport:
             elif p.is_dir() and (p / READY_MARKER).exists():
                 items.append(InboxItem(p.name, False))
         return items
+
+    def listing(self) -> dict[str, list[dict[str, Any]]]:
+        """Top level of the inbox, its archive folders and the outbox, for the web UI."""
+        ready = {i.name for i in self.list_ready()}
+        out: dict[str, list[dict[str, Any]]] = {}
+        for key in LISTED_FOLDERS:
+            base = self.outbox if key == "outbox" else self.inbox / key.partition("/")[2]
+            entries = []
+            if base.is_dir():
+                for p in sorted(base.iterdir()):
+                    if p.name.startswith(".") or (key == "inbox" and p.name in ARCHIVE_DIRS):
+                        continue
+                    entries.append(_entry(p.name, p.is_dir(), p.stat().st_size, p.name in ready and key == "inbox"))
+            out[key] = entries
+        return out
 
     def download(self, item: InboxItem, dest: Path) -> Path:
         src = self.inbox / item.name
@@ -201,6 +225,21 @@ class SftpTransport:
                 items.append(InboxItem(name, False))
         return items
 
+    def listing(self) -> dict[str, list[dict[str, Any]]]:
+        ready = {i.name for i in self.list_ready()}
+        out: dict[str, list[dict[str, Any]]] = {}
+        for key in LISTED_FOLDERS:
+            base = self.outbox if key == "outbox" else posixpath.join(self.inbox, key.partition("/")[2]).rstrip("/")
+            entries = []
+            if self._exists(base):
+                for e in sorted(self.sftp.listdir_attr(base), key=lambda e: e.filename):
+                    if e.filename.startswith(".") or (key == "inbox" and e.filename in ARCHIVE_DIRS):
+                        continue
+                    entries.append(_entry(e.filename, stat.S_ISDIR(e.st_mode or 0), e.st_size,
+                                          e.filename in ready and key == "inbox"))
+            out[key] = entries
+        return out
+
     def download(self, item: InboxItem, dest: Path) -> Path:
         remote = posixpath.join(self.inbox, item.name)
         dest.mkdir(parents=True, exist_ok=True)
@@ -250,7 +289,50 @@ class SftpTransport:
         self._ssh.close()
 
 
-def make_transport(settings: Settings) -> Transport:
+class PerCallTransport:
+    """Opens a fresh connection for every operation and closes it afterwards.
+
+    A modernization job can run for many minutes between downloading the project and
+    uploading the results, and SFTP sessions drop when idle. Connecting per call means a
+    dropped connection never breaks the next step, and makes the transport safe to use
+    from the web UI's threads.
+    """
+
+    def __init__(self, factory: Callable[[], Transport]) -> None:
+        self._factory = factory
+
+    def _call(self, method: str, *args: Any) -> Any:
+        transport = self._factory()
+        try:
+            return getattr(transport, method)(*args)
+        finally:
+            transport.close()
+
+    def list_ready(self) -> list[InboxItem]:
+        return self._call("list_ready")
+
+    def listing(self) -> dict[str, list[dict[str, Any]]]:
+        return self._call("listing")
+
+    def download(self, item: InboxItem, dest: Path) -> Path:
+        return self._call("download", item, dest)
+
+    def upload_dir(self, local_dir: Path, remote_name: str) -> str:
+        return self._call("upload_dir", local_dir, remote_name)
+
+    def archive(self, item: InboxItem, ok: bool) -> None:
+        self._call("archive", item, ok)
+
+    def upload_to_inbox(self, local_path: Path) -> str:
+        return self._call("upload_to_inbox", local_path)
+
+    def close(self) -> None:
+        pass
+
+
+def make_transport(settings: Settings, per_call: bool = False) -> Transport:
+    if per_call:
+        return PerCallTransport(lambda: make_transport(settings))
     if settings.transport == "local":
         return LocalTransport(settings)
     if settings.transport == "sftp":

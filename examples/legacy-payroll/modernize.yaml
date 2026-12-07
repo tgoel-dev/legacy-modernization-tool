@@ -10,3 +10,5 @@ tests:
 load_test:
   iterations: 40
   concurrency: 4
+docker:
+  image: python:3.13-slim
